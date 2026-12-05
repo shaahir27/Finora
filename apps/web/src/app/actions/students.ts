@@ -166,7 +166,7 @@ export async function updateStudentStatus(
   const targetStudent = await prisma.student.findUnique({ where: { id: studentId } });
   if (!targetStudent) throw new Error("Student not found");
   const { adminId: sessionAdminId } = await requireAdminForSchool(targetStudent.schoolId);
-  const effectiveAdminId = adminId || sessionAdminId;
+  const effectiveAdminId = sessionAdminId;
 
   return prisma.$transaction(async (tx) => {
     const student = await tx.student.findUnique({

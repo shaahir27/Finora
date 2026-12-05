@@ -32,8 +32,9 @@ import {
   type CopilotMessage,
   type CopilotToolContext,
 } from "@smart-school/ai";
-import { getLedgerSnapshot } from "./ledger";
-import { recordPayment } from "./ledger";
+import { getLedgerSnapshot, recordPayment } from "./ledger";
+import { getRemindersQueue } from "./reminders";
+import { DEMO_SCHOOL_ID } from "@/lib/school-context";
 import {
   calculateAmountPaid,
   calculateWaivedAmount,
@@ -201,11 +202,12 @@ export async function narrateAnomalyAction(anomalyFlagId: string): Promise<void>
 export async function draftReminderTextAction(
   schoolId: string,
   feeAssignmentId: string,
-  tier: 1 | 7 | 14,
+  tier: 1 | 2 | 3 | 7 | 14,
   channel: ReminderChannel
 ): Promise<{ logId: string; draftedText: string }> {
   if (isDemoMode()) return { logId: "rem-demo-log-1", draftedText: "Dear Parent, This is a reminder regarding the pending fee balance of ₹7,000. Kindly settle at your earliest convenience." };
   await requireAdminForSchool(schoolId);
+  const normalizedTier = tier >= 14 ? 3 : tier >= 7 ? 2 : tier;
 
   const assignment = await prisma.feeAssignment.findFirst({
     where: { id: feeAssignmentId, schoolId },
@@ -257,7 +259,7 @@ export async function draftReminderTextAction(
     data: {
       feeAssignmentId,
       draftedText,
-      tier,
+      tier: normalizedTier,
       channel,
       status: "logged",
     },
@@ -292,7 +294,8 @@ export async function draftReminderTextForStudentAction(
     const remaining = calculateRemainingBalance(fa.amount.toNumber(), paid, waived);
     if (remaining <= 0) continue;
     const daysOverdue = Math.max(0, Math.floor((Date.now() - fa.dueDate.getTime()) / 86400000));
-    const highestTier = fa.reminderLogs.reduce((max, log) => Math.max(max, log.tier), 0);
+    const normalizeTierIndex = (t: number) => (t >= 14 ? 3 : t >= 7 ? 2 : t);
+    const highestTier = fa.reminderLogs.reduce((max, log) => Math.max(max, normalizeTierIndex(log.tier)), 0);
     if (!mostOverdue || daysOverdue > mostOverdue.daysOverdue) {
       mostOverdue = { id: fa.id, daysOverdue, highestTier };
     }
@@ -301,9 +304,9 @@ export async function draftReminderTextForStudentAction(
   if (!mostOverdue) return null;
 
   const trigger = evaluateReminderTrigger(mostOverdue.daysOverdue, mostOverdue.highestTier);
-  const tierDays = (trigger.newTier === 1 ? 1 : trigger.newTier === 2 ? 7 : 14) as 1 | 7 | 14;
+  const normalizedNewTier = (trigger.newTier || 1) as 1 | 2 | 3;
 
-  return draftReminderTextAction(schoolId, mostOverdue.id, tierDays, channel);
+  return draftReminderTextAction(schoolId, mostOverdue.id, normalizedNewTier, channel);
 }
 
 // ---------------------------------------------------------------------------
@@ -403,7 +406,7 @@ export async function generateWeeklyDigestAction(schoolId: string): Promise<stri
         where: {
           schoolId,
           postedAt: { gte: oneWeekAgo },
-          reconciliationStatus: { in: ["posted", "flagged"] },
+          reconciliationStatus: "posted",
         },
         select: { amount: true, channel: true },
       }),
@@ -411,7 +414,7 @@ export async function generateWeeklyDigestAction(schoolId: string): Promise<stri
         where: {
           schoolId,
           postedAt: { gte: twoWeeksAgo, lt: oneWeekAgo },
-          reconciliationStatus: { in: ["posted", "flagged"] },
+          reconciliationStatus: "posted",
         },
         select: { amount: true },
       }),
@@ -499,10 +502,11 @@ export async function copilotQueryAction(
   }
 ) {
   if (isDemoMode()) return { type: "answer" as const, text: "Hello! Finora AI Copilot is currently running in Demo Mode. I can help answer questions about your school's fee management, defaulter tracking, and bank reconciliation." };
+  let parentSession: Awaited<ReturnType<typeof requireParentSession>> | null = null;
   if (role === "admin") {
     await requireAdminForSchool(schoolId);
   } else {
-    await requireParentSession();
+    parentSession = await requireParentSession();
   }
 
   const school = await prisma.school.findUnique({
@@ -516,8 +520,13 @@ export async function copilotQueryAction(
   };
 
   if (role === "admin") {
-    // Pre-fetch ledger snapshot for getLedgerSnapshot tool
-    const snapshot = await getLedgerSnapshot(schoolId, { limit: 20 });
+    // Pre-fetch ledger snapshot, reminders queue, and weekly digest
+    const [snapshot, remindersData, digest] = await Promise.all([
+      getLedgerSnapshot(schoolId, { limit: 20 }),
+      getRemindersQueue(schoolId, { limit: 20 }).catch(() => ({ reminders: [] })),
+      generateWeeklyDigestAction(schoolId).catch(() => "Weekly digest not available."),
+    ]);
+
     toolContext.ledgerSnapshot = {
       totalCollected: snapshot.totalCollected,
       outstandingDuesTotal: snapshot.outstandingDuesTotal,
@@ -533,16 +542,24 @@ export async function copilotQueryAction(
       })),
     };
 
-    // Pre-fetch weekly digest
-    toolContext.weeklyDigestNarration = await generateWeeklyDigestAction(schoolId).catch(
-      () => "Weekly digest not available."
-    );
+    toolContext.remindersQueue = remindersData.reminders.map((r) => ({
+      id: r.id,
+      studentName: r.studentName,
+      feeType: r.feeTypeName,
+      draftedText: r.draftedText,
+      tier: r.tier,
+      channel: r.channel,
+      status: r.status,
+      isStale: r.isStale,
+    }));
+
+    toolContext.weeklyDigestNarration = digest;
   }
 
-  if (role === "parent" && options?.parentLinkId) {
-    // Fetch child dues scoped to this parent
+  if (role === "parent" && parentSession) {
+    // Always derive parent identity from verified session — never trust client options.parentLinkId (IDOR prevention)
     const parentLink = await prisma.parentLink.findUnique({
-      where: { id: options.parentLinkId },
+      where: { userId: parentSession.parentUserId },
       include: {
         guardianOf: {
           include: {
@@ -628,7 +645,7 @@ export async function answerHowDoIAction(
   topic: string
 ): Promise<string> {
   if (role === "admin") {
-    await requireAdminForSchool("");
+    await requireAdminForSchool(DEMO_SCHOOL_ID);
   } else {
     await requireParentSession();
   }

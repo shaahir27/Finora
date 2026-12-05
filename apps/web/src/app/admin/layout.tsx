@@ -12,6 +12,7 @@ import {
   Menu, X
 } from "lucide-react";
 import { signOut, useSession, SessionProvider } from "next-auth/react";
+import { DEMO_SCHOOL_ID } from "@/lib/school-context";
 
 const PUBLIC_PATHS = ["/admin/login"];
 
@@ -91,7 +92,7 @@ function AdminLayoutInner({ children }: { children: ReactNode }) {
       <Toaster position="top-center" toastOptions={{ 
         style: { background: 'rgba(255, 255, 255, 0.95)', color: '#0F172A', backdropFilter: 'blur(16px)', border: '1px solid rgba(15, 90, 71, 0.2)' } 
       }} />
-      <CopilotWidget schoolId="demo-school-id" />
+      <CopilotWidget schoolId={(session?.user as any)?.schoolId || DEMO_SCHOOL_ID} />
 
       {/* Mobile Top Bar */}
       <div className="md:hidden flex items-center justify-between p-4 bg-bg-surface border-b border-border-glass z-40 sticky top-0 shadow-xs">
@@ -142,6 +143,11 @@ function AdminLayoutInner({ children }: { children: ReactNode }) {
               <NavItem href="/admin/ledger" icon={BookOpen} onClick={closeMenu}>Finance Operations</NavItem>
               <NavItem href="/admin/students" icon={Users} onClick={closeMenu}>Students & Families</NavItem>
               <NavItem href="/admin/reminders" icon={BellRing} onClick={closeMenu}>Reminders Queue</NavItem>
+            </NavGroup>
+            <NavGroup title="Administration">
+              <NavItem href="/admin/parents" icon={UserCheck} onClick={closeMenu}>Parent Onboarding</NavItem>
+              <NavItem href="/admin/offline-sync" icon={WifiOff} onClick={closeMenu}>Offline Sync Queue</NavItem>
+              <NavItem href="/admin/settings" icon={SettingsIcon} onClick={closeMenu}>Settings & Push</NavItem>
             </NavGroup>
           </nav>
 

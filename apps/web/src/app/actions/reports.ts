@@ -11,6 +11,15 @@ import { renderToStream } from "@react-pdf/renderer";
 import { ReconciliationReportPdf } from "@/components/ReconciliationReportPdf";
 import React from "react";
 
+function escapeXml(val: string): string {
+  return String(val)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
 function csvEscape(val: string): string {
   if (/[,"\n\r]/.test(val)) return `"${val.replace(/"/g, '""')}"`;
   return val;
@@ -205,10 +214,10 @@ export async function exportTallyXmlReport(
       const dateFormatted = t.postedAt
         ? new Date(t.postedAt).toISOString().split("T")[0]!.replace(/-/g, "")
         : new Date().toISOString().split("T")[0]!.replace(/-/g, "");
-      const studentName = t.studentName ?? t.student?.name ?? "Student";
+      const studentName = escapeXml(t.studentName ?? t.student?.name ?? "Student");
       const amountFormatted = Number(t.amount).toFixed(2);
       const debitLedger = t.channel.toUpperCase() === "CASH" ? "Cash Account" : "Bank Account";
-      const feeTypeName = t.feeType ?? "Tuition Fee";
+      const feeTypeName = escapeXml(t.feeType ?? t.feeAssignment?.feeType?.name ?? "Tuition Fee");
 
       return `
         <TALLYMESSAGE xmlns:UDF="TallyUDF">

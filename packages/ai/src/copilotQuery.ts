@@ -63,7 +63,7 @@ export const PARENT_COPILOT_WHITELIST: readonly string[] = [
 // Tool definitions for Gemini function-calling
 // ---------------------------------------------------------------------------
 
-const ADMIN_TOOLS = [
+export const ADMIN_TOOLS = [
   {
     name: "getLedgerSnapshot",
     description: "Get the current ledger summary including total collected, outstanding dues, flagged transactions, and revenue by channel. Use this for financial overview questions.",
@@ -106,6 +106,17 @@ const ADMIN_TOOLS = [
     },
   },
   {
+    name: "narrateAnomaly",
+    description: "Get an AI explanation for a flagged anomalous transaction.",
+    parameters: {
+      type: "object",
+      properties: {
+        transactionId: { type: "string", description: "The anomalous transaction ID" },
+      },
+      required: [],
+    },
+  },
+  {
     name: "answerHowDoI",
     description: "Answer a how-to question about using the fee management system. Use for questions about processes, workflows, or navigation.",
     parameters: {
@@ -118,7 +129,7 @@ const ADMIN_TOOLS = [
   },
 ];
 
-const PARENT_TOOLS = [
+export const PARENT_TOOLS = [
   {
     name: "getMyChildrenDues",
     description: "Get the outstanding fee dues for the parent's linked children.",
@@ -134,6 +145,17 @@ const PARENT_TOOLS = [
     parameters: {
       type: "object",
       properties: {},
+      required: [],
+    },
+  },
+  {
+    name: "narrateAnomaly",
+    description: "Get an AI explanation for a flagged anomalous transaction.",
+    parameters: {
+      type: "object",
+      properties: {
+        transactionId: { type: "string", description: "The anomalous transaction ID" },
+      },
       required: [],
     },
   },
@@ -231,7 +253,7 @@ export interface CopilotMessage {
 
 export type CopilotResponse =
   | { type: "answer"; text: string }
-  | { type: "suggestion"; suggestion: string; label: string; deepLink: string }
+  | { type: "suggestion"; suggestion: string; label: string; deepLink: string; text?: string }
   | { type: "error"; text: string };
 
 /**
@@ -322,7 +344,7 @@ You have access to your children's fee and payment information.
         ...contents,
         {
           role: "model",
-          parts: [{ text: `[Fetched ${functionCall.name}: ${JSON.stringify(toolResult).slice(0, 500)}]` }],
+          parts: [{ text: `[Fetched ${functionCall.name}: ${JSON.stringify(toolResult).slice(0, 4000)}]` }],
         },
         {
           role: "user",
@@ -335,10 +357,10 @@ You have access to your children's fee and payment information.
         temperature: 0.3,
       });
 
-      // Check if we should return a suggestion with a deep link
+      // Check if we should return a suggestion with a deep link alongside the answer
       const suggestion = detectSuggestion(functionCall.name, toolResult);
-      if (suggestion) {
-        return suggestion;
+      if (suggestion && suggestion.type === "suggestion") {
+        return { ...suggestion, text: answer.trim() };
       }
 
       return { type: "answer", text: answer.trim() };

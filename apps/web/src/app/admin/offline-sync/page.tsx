@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { getAllEntries, updateEntryStatus, removeEntry, type OfflinePaymentEntry } from "@/lib/offlineQueue";
-import { syncOfflinePayment, getSyncConflicts, resolveSyncConflict } from "@/app/actions/offlineSync";
+import { syncOfflinePayment, getSyncConflicts, resolveSyncConflict, reportSyncConflict } from "@/app/actions/offlineSync";
+import { useSession } from "next-auth/react";
 import { GlassCard } from "@/components/GlassCard";
 import { QuickActionButton } from "@/components/QuickActionButton";
 import { OfflineSyncStatusBadge } from "@/components/OfflineSyncStatusBadge";
@@ -10,8 +11,9 @@ import { useQuery } from "@tanstack/react-query";
 import { DEMO_SCHOOL_ID } from "@/lib/school-context";
 
 export default function OfflineSyncQueuePage() {
-  const schoolId = DEMO_SCHOOL_ID;
-  const adminId = "admin-123";
+  const { data: session } = useSession();
+  const schoolId = (session?.user as any)?.schoolId || DEMO_SCHOOL_ID;
+  const adminId = session?.user?.id || "seed-admin-01";
 
   const [localQueue, setLocalQueue] = useState<OfflinePaymentEntry[]>([]);
   const [syncing, setSyncing] = useState(false);
@@ -62,6 +64,16 @@ export default function OfflineSyncQueuePage() {
           await removeEntry(entry.local_id);
         } else {
           await updateEntryStatus(entry.local_id, "conflict");
+          await reportSyncConflict(
+            entry.local_id,
+            schoolId,
+            adminId,
+            entry.fee_assignment_id,
+            entry.channel,
+            entry.amount,
+            entry.queued_at,
+            res.conflictReason ?? "unknown_error"
+          ).catch(console.error);
         }
       }
       

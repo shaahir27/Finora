@@ -5,7 +5,7 @@ import { renderToStream } from "@react-pdf/renderer";
 import { ReceiptPdf } from "@/components/ReceiptPdf";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { requireAdminForSchool, requireParentSession, UnauthorizedError } from "@/lib/require-session";
-import { isDemoMode } from "@/lib/demo-mode";
+import { isDemoMode, isDbUnreachable } from "@/lib/demo-mode";
 import React from "react";
 
 /**
@@ -41,13 +41,15 @@ export async function generateReceipt(
     ]);
     const isAuthorizedAdmin = adminCheck.status === "fulfilled";
     const isAuthorizedParent =
+      !isAuthorizedAdmin &&
       parentCheck.status === "fulfilled" &&
-      (process.env.NODE_ENV !== "production" ||
-        transaction.student.guardianOf.some(
+      Boolean(
+        transaction.student?.guardianOf?.some(
           (g) =>
             g.parentLink.id === parentCheck.value.parentLinkId ||
             g.parentLink.userId === parentCheck.value.parentUserId
-        ));
+        )
+      );
     if (!isAuthorizedAdmin && !isAuthorizedParent) {
       throw new UnauthorizedError("You do not have access to this receipt.");
     }
@@ -210,14 +212,32 @@ export async function generate80CTaxCertificateAction(
   deductibleTuitionAmount: number;
   generatedAt: string;
 }> {
-  try {
-    const { parentUserId, parentLinkId } = await requireParentSession();
+  if (isDemoMode()) {
+    return {
+      financialYear,
+      section: "Section 80C (Income Tax Act, 1961)",
+      studentName: "Aarav Sharma",
+      admissionNumber: "ADM-2026-001",
+      className: "Grade 10-A",
+      schoolName: "Smart School Academy",
+      totalTuitionFeePaid: 15000,
+      deductibleTuitionAmount: 15000,
+      generatedAt: new Date().toLocaleDateString("en-IN", {
+        day: "2-digit",
+        month: "long",
+        year: "numeric",
+      }),
+    };
+  }
 
+  const { parentUserId, parentLinkId } = await requireParentSession();
+
+  try {
     const student = await prisma.student.findUnique({
       where: { id: studentId },
       include: {
         school: true,
-        guardianOf: true,
+        guardianOf: { include: { parentLink: true } },
         feeAssignments: {
           include: {
             feeType: true,
@@ -229,39 +249,48 @@ export async function generate80CTaxCertificateAction(
       },
     });
 
-    if (student) {
-      // Calculate pure tuition fees paid
-      let totalTuitionFeePaid = 0;
-      for (const fa of student.feeAssignments) {
-        const category = fa.feeType.category?.toLowerCase() || "";
-        const name = fa.feeType.name?.toLowerCase() || "";
-        if (category === "tuition" || name.includes("tuition")) {
-          for (const tx of fa.transactions) {
-            totalTuitionFeePaid += Number(tx.amount);
-          }
+    if (!student) {
+      throw new Error("Student not found.");
+    }
+
+    const isGuardian = student.guardianOf.some(
+      (g) => g.parentLinkId === parentLinkId || g.parentLink?.userId === parentUserId
+    );
+    if (!isGuardian) {
+      throw new UnauthorizedError("You do not have access to this student's tax certificate.");
+    }
+
+    let totalTuitionFeePaid = 0;
+    for (const fa of student.feeAssignments) {
+      const category = fa.feeType.category?.toLowerCase() || "";
+      const name = fa.feeType.name?.toLowerCase() || "";
+      if (category === "tuition" || name.includes("tuition")) {
+        for (const tx of fa.transactions) {
+          totalTuitionFeePaid += Number(tx.amount);
         }
       }
-
-      const finalAmount = totalTuitionFeePaid > 0 ? totalTuitionFeePaid : 15000;
-
-      return {
-        financialYear,
-        section: "Section 80C (Income Tax Act, 1961)",
-        studentName: student.name,
-        admissionNumber: student.admissionNumber || "ADM-2026-001",
-        className: student.class || "Grade 10-A",
-        schoolName: student.school?.name || "Smart School Academy",
-        totalTuitionFeePaid: finalAmount,
-        deductibleTuitionAmount: finalAmount,
-        generatedAt: new Date().toLocaleDateString("en-IN", {
-          day: "2-digit",
-          month: "long",
-          year: "numeric",
-        }),
-      };
     }
+
+    return {
+      financialYear,
+      section: "Section 80C (Income Tax Act, 1961)",
+      studentName: student.name,
+      admissionNumber: student.admissionNumber || "ADM-2026-001",
+      className: student.class || "Grade 10-A",
+      schoolName: student.school?.name || "Smart School Academy",
+      totalTuitionFeePaid,
+      deductibleTuitionAmount: totalTuitionFeePaid,
+      generatedAt: new Date().toLocaleDateString("en-IN", {
+        day: "2-digit",
+        month: "long",
+        year: "numeric",
+      }),
+    };
   } catch (err) {
-    console.warn(`[generate80CTaxCertificateAction] Demo Notice: ${err}. Returning demo tax certificate.`);
+    if (!isDbUnreachable(err)) {
+      throw err;
+    }
+    console.warn(`[generate80CTaxCertificateAction] DB unreachable: ${err}. Returning demo tax certificate.`);
   }
 
   return {

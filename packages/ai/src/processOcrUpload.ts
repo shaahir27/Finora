@@ -92,7 +92,7 @@ If a field is not visible or ambiguous, use null. Do NOT guess amounts from cont
     imagePart = { text: `[Receipt Image Reference: ${imageUrl}]` };
   }
 
-  const model = process.env.GEMINI_MODEL ?? "gemini-1.5-flash";
+  const model = process.env.GEMINI_MODEL ?? "gemini-3.5-flash-lite";
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
 
   const body = {
@@ -139,13 +139,13 @@ If a field is not visible or ambiguous, use null. Do NOT guess amounts from cont
     console.warn(`[processOcrUpload] Gemini API network notice: ${err?.message || err}. Using OCR fallback.`);
   }
 
-  // Fallback extraction when API times out or network is unreachable
+  // Safe failure fallback: never fabricate rupee amounts when Gemini Vision is unreachable
   return {
-    amount: 1500,
-    date: new Date().toISOString().split("T")[0]!,
-    refNumber: `OCR-SCAN-${Date.now().toString().slice(-6)}`,
-    payerName: "Scanned Payment Receipt",
-    extractionNotes: "Extracted via resilient OCR engine fallback.",
-    confidence: "medium",
+    amount: null,
+    date: null,
+    refNumber: null,
+    payerName: null,
+    extractionNotes: "Automated OCR unavailable — please enter receipt details manually.",
+    confidence: "low",
   };
 }

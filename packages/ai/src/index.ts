@@ -35,6 +35,8 @@ export {
   copilotQuery,
   ADMIN_COPILOT_WHITELIST,
   PARENT_COPILOT_WHITELIST,
+  ADMIN_TOOLS,
+  PARENT_TOOLS,
 } from "./copilotQuery";
 export type {
   CopilotMessage,

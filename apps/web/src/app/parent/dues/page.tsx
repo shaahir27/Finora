@@ -238,8 +238,8 @@ export default function ParentDuesPage() {
         </div>
       </div>
 
-      {/* Child Switcher Header Segmented Toggle */}
-      {childrenList.length > 0 && (
+      {/* Child Switcher Header Segmented Toggle (shown only when >1 linked children) */}
+      {childrenList.length > 1 && (
         <div className="p-1.5 bg-[#EBE7DF] rounded-2xl flex overflow-x-auto no-scrollbar flex-nowrap sm:flex-wrap gap-1.5 border border-[#0F5A47]/15 max-w-full">
           <button
             onClick={() => setSelectedStudentId("ALL")}

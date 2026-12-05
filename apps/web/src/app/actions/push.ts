@@ -120,8 +120,8 @@ export async function notifySchoolAdmins(schoolId: string, payload: any) {
     select: { id: true },
   });
 
-  // Non-blocking loop
-  Promise.allSettled(
+  // Return settled promise so callers (or Vercel after()/await) can reliably track completion
+  return Promise.allSettled(
     admins.map((admin) => sendPushNotification(admin.id, payload))
   );
 }

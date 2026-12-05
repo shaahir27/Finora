@@ -2,8 +2,8 @@
 
 import { useState, useMemo } from "react";
 import { GlassCard } from "@/components/GlassCard";
-import { getMyPaymentHistory, getMyChildrenDues } from "@/app/actions/parents";
-import { generateReceipt, generate80CTaxCertificateAction } from "@/app/actions/receipts";
+import { getMyPaymentHistory, getMyChildrenDues, generate80CTaxCertificateAction } from "@/app/actions/parents";
+import { generateReceipt } from "@/app/actions/receipts";
 import { useTranslations } from "next-intl";
 import { useSession } from "next-auth/react";
 import { useDataState } from "@/lib/useDataState";
@@ -134,8 +134,8 @@ export default function ParentHistoryPage() {
 
           return (
             <div className="space-y-6">
-              {/* Child Switcher Toggle Bar */}
-              {students.length > 0 && (
+              {/* Child Switcher Toggle Bar (shown only when >1 linked children) */}
+              {students.length > 1 && (
                 <div className="p-1.5 bg-[#EBE7DF] rounded-2xl flex overflow-x-auto no-scrollbar flex-nowrap sm:flex-wrap gap-1.5 border border-[#0F5A47]/15">
                   <button
                     onClick={() => setSelectedStudentName("ALL")}

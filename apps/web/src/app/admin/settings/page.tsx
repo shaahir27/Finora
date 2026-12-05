@@ -1,8 +1,9 @@
 import { PushSettingsToggle } from "@/components/PushSettingsToggle";
+import { auth } from "@/auth";
 
-export default function SettingsPage() {
-  // Hardcoded for demo - in reality this comes from auth context/session
-  const adminId = "admin-123";
+export default async function SettingsPage() {
+  const session = await auth();
+  const adminId = session?.user?.id || "seed-admin-01";
 
   return (
     <div className="p-6 max-w-4xl mx-auto space-y-8">

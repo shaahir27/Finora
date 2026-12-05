@@ -19,7 +19,7 @@ import {
 } from "@smart-school/rules";
 import { notifySchoolAdmins, sendPushNotification } from "./push";
 import { requireAdminForSchool } from "@/lib/require-session";
-import { isDemoMode, DEMO_WRITE_ERROR } from "@/lib/demo-mode";
+import { isDemoMode, isDbUnreachable, DEMO_WRITE_ERROR } from "@/lib/demo-mode";
 import { getDemoLedgerSnapshot } from "@/lib/demo-data";
 
 /**
@@ -277,6 +277,9 @@ export async function reverseTransaction(
   reason: string
 ) {
   if (isDemoMode()) throw new Error(DEMO_WRITE_ERROR);
+  if (!reason || reason.trim() === "") {
+    throw new Error("A reason is required to reverse a transaction.");
+  }
 
   const result = await prisma.$transaction(async (tx) => {
     const transaction = await tx.transaction.findUnique({
@@ -795,6 +798,11 @@ export async function getLedgerSnapshot(
       if (validEnd) where.postedAt.lte = validEnd;
     }
 
+    const aggregateDateWhere: any = { schoolId };
+    if (where.postedAt) {
+      aggregateDateWhere.postedAt = where.postedAt;
+    }
+
     const [
       transactions,
       statusGroupData,
@@ -812,10 +820,10 @@ export async function getLedgerSnapshot(
           feeAssignment: { include: { feeType: true } },
         },
       }),
-      // 2. Status grouping (sum + count for posted, cheque_pending, flagged, reversed in 1 single query)
+      // 2. Status grouping (sum + count for posted, cheque_pending, flagged, reversed in 1 single query, scoped to date range if provided)
       prisma.transaction.groupBy({
         by: ["reconciliationStatus"],
-        where: { schoolId },
+        where: aggregateDateWhere,
         _sum: { amount: true },
         _count: { id: true },
       }),
@@ -830,10 +838,10 @@ export async function getLedgerSnapshot(
         FROM fee_assignments fa
         WHERE fa.school_id = ${schoolId};
       `,
-      // 4. Revenue grouped by channel (posted only)
+      // 4. Revenue grouped by channel (posted only, scoped to date range if provided)
       prisma.transaction.groupBy({
         by: ["channel"],
-        where: { schoolId, reconciliationStatus: "posted" },
+        where: { ...aggregateDateWhere, reconciliationStatus: "posted" },
         _sum: { amount: true },
       }),
     ]);
@@ -881,6 +889,9 @@ export async function getLedgerSnapshot(
       revenueByChannel
     };
   } catch (err: any) {
+    if (!isDbUnreachable(err)) {
+      throw err;
+    }
     console.warn(`[getLedgerSnapshot] DB Connection Notice: ${err?.message || err}. Serving demo snapshot.`);
 
     // Demo Snapshot Fallback when remote DB connection is unreachable or paused

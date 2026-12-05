@@ -41,8 +41,14 @@ const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
 export const prisma: PrismaClient =
   globalForPrisma.prisma ?? new PrismaClient({ log: ["error"] });
 
-if (process.env.NODE_ENV !== "production") {
-  globalForPrisma.prisma = prisma;
+// Reuse singleton client across hot reloads and warm serverless handlers
+globalForPrisma.prisma = prisma;
+
+if (
+  process.env.NODE_ENV !== "test" &&
+  process.env.DATABASE_URL &&
+  process.env.DATABASE_URL !== "your_database_url_here"
+) {
   // Pre-warm TCP/TLS connection pool to Supabase so initial Server Action requests pay zero cold-start penalty
   prisma.$connect().catch((e) => console.warn("[Prisma Eager Connect Notice]", e?.message || e));
 

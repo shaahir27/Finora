@@ -83,8 +83,8 @@ async function main() {
 
   // â”€â”€ 5. Fee types â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   console.log("ðŸ“‹ Creating fee typesâ€¦");
-  const ftTuition   = await prisma.feeType.create({ data: { schoolId, name: "Tuition Fee",   category: "tuition",   isActive: true, gstTreatment: GstTreatment.taxable, gstRate: 0.18 } });
-  const ftTransport = await prisma.feeType.create({ data: { schoolId, name: "Transport Fee", category: "transport", isActive: true, gstTreatment: GstTreatment.taxable, gstRate: 0.05 } });
+  const ftTuition   = await prisma.feeType.create({ data: { schoolId, name: "Tuition Fee",   category: "tuition",   isActive: true, gstTreatment: GstTreatment.taxable, gstRate: 18 } });
+  const ftTransport = await prisma.feeType.create({ data: { schoolId, name: "Transport Fee", category: "transport", isActive: true, gstTreatment: GstTreatment.taxable, gstRate: 5 } });
   const ftActivity  = await prisma.feeType.create({ data: { schoolId, name: "Activity Fee",  category: "other",     isActive: true, gstTreatment: GstTreatment.exempt } });
   const ftExam      = await prisma.feeType.create({ data: { schoolId, name: "Exam Fee",       category: "other",     isActive: true, gstTreatment: GstTreatment.exempt } });
   const ftLab       = await prisma.feeType.create({ data: { schoolId, name: "Lab Fee",        category: "other",     isActive: true, gstTreatment: GstTreatment.exempt } });
@@ -99,15 +99,15 @@ async function main() {
   }
 
   async function mkReceipt(txId: string, amount: number, gstRate: number) {
-    const gstAmt = amount * gstRate / (1 + gstRate);
+    const gstAmt = gstRate > 0 ? Math.round(amount * (gstRate / (100 + gstRate)) * 100) / 100 : 0;
     await prisma.receipt.create({
       data: {
         transactionId: txId,
         schoolId,
         receiptNumber: rcpNum(rcpCounter++),
         format:        ReceiptFormat.a4,
-        gstAmount:     Math.round(gstAmt * 100) / 100,
-        gstDetails:    { gstTreatment: "taxable", gstRate },
+        gstAmount:     gstAmt,
+        gstDetails:    { treatment: gstRate > 0 ? "taxable" : "exempt", rate: gstRate, baseAmount: amount - gstAmt },
         pdfUrl:        `https://storage.supabase.co/receipts/rcp-${rcpCounter}.pdf`,
       },
     });
@@ -132,7 +132,7 @@ async function main() {
   await prisma.transaction.create({ data: { feeAssignmentId: fa1a.id, studentId: s1.id, schoolId, channel: PaymentChannel.cash,   amount: 7000, reconciliationStatus: ReconciliationStatus.posted,        postedAt: daysAgo(40) } });
   const tx1chq = await prisma.transaction.create({ data: { feeAssignmentId: fa1a.id, studentId: s1.id, schoolId, channel: PaymentChannel.cheque, amount: 4000, refNumber: chqRef(1), reconciliationStatus: ReconciliationStatus.cheque_pending, postedAt: daysAgo(5) } });
   const tx1t   = await prisma.transaction.create({ data: { feeAssignmentId: fa1b.id, studentId: s1.id, schoolId, channel: PaymentChannel.upi,    amount: 3500, refNumber: upiRef(1001), reconciliationStatus: ReconciliationStatus.posted,        postedAt: daysAgo(42) } });
-  await mkReceipt(tx1t.id, 3500, 0.05);
+  await mkReceipt(tx1t.id, 3500, 5);
 
   await prisma.reminderLog.create({ data: { feeAssignmentId: fa1a.id, draftedText: "Dear Parent, Aarav's tuition fee of â‚¹7,000 remains overdue. Please clear at the earliest.", tier: 1, channel: ReminderChannel.email,     status: ReminderStatus.sent,   sentAt: daysAgo(30) } });
   await prisma.reminderLog.create({ data: { feeAssignmentId: fa1a.id, draftedText: "Urgent: â‚¹7,000 tuition overdue 45 days. Academic hold may be applied.",                       tier: 2, channel: ReminderChannel.whatsapp, status: ReminderStatus.logged } });
@@ -150,7 +150,7 @@ async function main() {
   const fa2c = await prisma.feeAssignment.create({ data: { studentId: s2.id, feeTypeId: ftExam.id,      schoolId, amount: 1500,  dueDate: daysAgo(30) } });
 
   const tx2a = await prisma.transaction.create({ data: { feeAssignmentId: fa2a.id, studentId: s2.id, schoolId, channel: PaymentChannel.upi,  amount: 12000, refNumber: upiRef(1002), reconciliationStatus: ReconciliationStatus.posted, postedAt: daysAgo(58) } });
-  await mkReceipt(tx2a.id, 12000, 0.18);
+  await mkReceipt(tx2a.id, 12000, 18);
   await prisma.transaction.create({ data: { feeAssignmentId: fa2b.id, studentId: s2.id, schoolId, channel: PaymentChannel.cash, amount: 2800,  reconciliationStatus: ReconciliationStatus.posted, postedAt: daysAgo(58) } });
   const tx2c = await prisma.transaction.create({ data: { feeAssignmentId: fa2c.id, studentId: s2.id, schoolId, channel: PaymentChannel.upi,  amount: 1500,  refNumber: upiRef(1003), reconciliationStatus: ReconciliationStatus.posted, postedAt: daysAgo(28) } });
 
@@ -188,10 +188,10 @@ async function main() {
   await prisma.guardianOf.create({ data: { parentLinkId: pl5.id, studentId: s5.id } });
 
   const fa5a    = await prisma.feeAssignment.create({ data: { studentId: s5.id, feeTypeId: ftTuition.id, schoolId, amount: 15000, dueDate: daysAgo(20) } });
-  const tx5ok   = await prisma.transaction.create({ data: { feeAssignmentId: fa5a.id, studentId: s5.id, schoolId, channel: PaymentChannel.upi, amount: 15000, refNumber: upiRef(5001), reconciliationStatus: ReconciliationStatus.posted,  postedAt: daysAgo(18) } });
-  await mkReceipt(tx5ok.id, 15000, 0.18);
-  const tx5flag = await prisma.transaction.create({ data: { feeAssignmentId: fa5a.id, studentId: s5.id, schoolId, channel: PaymentChannel.upi, amount: 15000, refNumber: upiRef(5001), reconciliationStatus: ReconciliationStatus.flagged, postedAt: daysAgo(17) } });
-  await prisma.anomalyFlag.create({ data: { transactionId: tx5flag.id, schoolId, expectedAmount: 0, receivedAmount: 15000, flagReason: "duplicate_channel_ref", narration: "Duplicate UPI reference UPI0000005001 detected. First payment already posted. Second submission flagged for admin review." } });
+  const tx5ok   = await prisma.transaction.create({ data: { feeAssignmentId: fa5a.id, studentId: s5.id, schoolId, channel: PaymentChannel.cheque, amount: 15000, refNumber: chqRef(5001), reconciliationStatus: ReconciliationStatus.posted,  postedAt: daysAgo(18) } });
+  await mkReceipt(tx5ok.id, 15000, 18);
+  const tx5flag = await prisma.transaction.create({ data: { feeAssignmentId: fa5a.id, studentId: s5.id, schoolId, channel: PaymentChannel.cheque, amount: 15000, refNumber: chqRef(5001), reconciliationStatus: ReconciliationStatus.flagged, postedAt: daysAgo(17) } });
+  await prisma.anomalyFlag.create({ data: { transactionId: tx5flag.id, schoolId, expectedAmount: 0, receivedAmount: 15000, flagReason: "duplicate_channel_ref", narration: "Duplicate cheque reference CHQ-202605001 detected. First payment already posted. Second submission flagged for admin review." } });
 
   // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
   // STUDENT 6 â€” Dev Malhotra  Reversed UPI + penalty
@@ -266,7 +266,7 @@ async function main() {
 
       const txT = await prisma.transaction.create({ data: { feeAssignmentId: faT.id, studentId: s.id, schoolId, channel: st.ch, amount: st.tuition, refNumber: ref, reconciliationStatus: status, postedAt: daysAgo(st.days - 2) } });
       if (status === ReconciliationStatus.posted && st.ch === PaymentChannel.upi) {
-        await mkReceipt(txT.id, st.tuition, 0.18);
+        await mkReceipt(txT.id, st.tuition, 18);
       }
       await prisma.transaction.create({ data: { feeAssignmentId: faX.id, studentId: s.id, schoolId, channel: PaymentChannel.cash, amount: st.transport, reconciliationStatus: ReconciliationStatus.posted, postedAt: daysAgo(st.days - 2) } });
     } else {

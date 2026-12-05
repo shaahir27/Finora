@@ -7,8 +7,11 @@ const prisma = new PrismaClient();
 async function run() {
   console.log("🔒 Enabling RLS policies on Supabase PostgreSQL...");
 
-  const sqlPath = path.join(process.cwd(), "prisma", "migrations", "20260727000001_enable_rls_policies", "migration.sql");
-  const sql = fs.readFileSync(sqlPath, "utf-8");
+  const sqlPaths = [
+    path.join(process.cwd(), "prisma", "migrations", "20260727000001_enable_rls_policies", "migration.sql"),
+    path.join(process.cwd(), "prisma", "migrations", "20261205000001_fix_rls_role_guard", "migration.sql"),
+  ];
+  const sql = sqlPaths.map((p) => fs.readFileSync(p, "utf-8")).join("\n");
 
   // Parse SQL statements handling dollar-quoted functions correctly
   const statements = [];

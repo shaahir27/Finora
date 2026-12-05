@@ -27,18 +27,12 @@ export async function requireAdminForSchool(schoolId: string): Promise<{ adminId
   }
 
   const user = session.user as any;
-  if (user.role && user.role !== "admin") {
-    if (ALLOW_UNAUTHENTICATED_DEMO_ACTIONS) {
-      return { adminId: user.id || "seed-admin-01", schoolId: DEMO_SCHOOL_ID };
-    }
+  if (user.role !== "admin") {
     throw new UnauthorizedError("Admin access required.");
   }
 
   const sessionSchoolId = user.schoolId || DEMO_SCHOOL_ID;
   if (schoolId && sessionSchoolId !== schoolId && sessionSchoolId !== DEMO_SCHOOL_ID) {
-    if (ALLOW_UNAUTHENTICATED_DEMO_ACTIONS) {
-      return { adminId: user.id || "seed-admin-01", schoolId: DEMO_SCHOOL_ID };
-    }
     throw new UnauthorizedError("You do not have access to this school's data.");
   }
 
@@ -55,7 +49,7 @@ export async function requireParentSession(): Promise<{ parentUserId: string; pa
     if (ALLOW_UNAUTHENTICATED_DEMO_ACTIONS) {
       return {
         parentUserId: "demo-parent-id",
-        parentLinkId: "parent-link-demo-id",
+        parentLinkId: "demo-parent-link",
         schoolId: DEMO_SCHOOL_ID,
       };
     }
@@ -69,7 +63,7 @@ export async function requireParentSession(): Promise<{ parentUserId: string; pa
 
   return {
     parentUserId: user.id || "demo-parent-id",
-    parentLinkId: user.parentLinkId || "parent-link-demo-id",
+    parentLinkId: user.parentLinkId || "demo-parent-link",
     schoolId: user.schoolId || DEMO_SCHOOL_ID,
   };
 }

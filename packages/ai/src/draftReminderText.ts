@@ -19,7 +19,7 @@ export interface ReminderDraftInput {
   amountDue: number;
   dueDate: string; // ISO date string
   daysOverdue: number;
-  tier: 1 | 7 | 14; // reminder tier per business_rules.md §6
+  tier: 1 | 2 | 3 | 7 | 14; // reminder tier (1|2|3 index or 1|7|14 days) per business_rules.md §6
   channel: "whatsapp" | "sms" | "email";
   schoolName: string;
 }
@@ -33,6 +33,8 @@ export interface ReminderDraftInput {
 export async function draftReminderText(input: ReminderDraftInput): Promise<string> {
   const urgencyMap: Record<number, string> = {
     1: "gentle first reminder",
+    2: "follow-up reminder",
+    3: "urgent reminder — significantly overdue",
     7: "follow-up reminder",
     14: "urgent reminder — significantly overdue",
   };

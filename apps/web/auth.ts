@@ -16,21 +16,46 @@ const authConfig: NextAuthConfig = {
       },
       async authorize(credentials) {
         if (!credentials?.email || !credentials?.password) return null;
-        
-        // Demo hardcoded admin logic
+        const email = String(credentials.email).trim().toLowerCase();
+        const password = String(credentials.password);
+
+        // Demo hardcoded admin logic (non-production only)
         if (
           DEMO_LOGIN_ENABLED &&
-          credentials.email === "admin@school.edu" &&
-          credentials.password === "demo1234"
+          email === "admin@school.edu" &&
+          password === "demo1234"
         ) {
           return {
             id: "seed-admin-01",
-            email: credentials.email as string,
+            email,
             role: "admin",
             schoolId: DEMO_SCHOOL_ID,
           } as any;
         }
-        return null;
+
+        // Production/real Supabase Auth password verification
+        const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+        if (error || !data.user) return null;
+
+        try {
+          // Lazy Node-only import keeps auth.ts safe for Edge middleware.ts
+          const { prisma } = await import("@smart-school/db");
+          const dbUser = await prisma.user.findFirst({
+            where: {
+              OR: [{ id: data.user.id }, { email: data.user.email ?? email }],
+              role: "admin",
+            },
+          });
+          if (!dbUser) return null;
+          return {
+            id: dbUser.id,
+            email: dbUser.email ?? email,
+            role: "admin",
+            schoolId: dbUser.schoolId,
+          } as any;
+        } catch {
+          return null;
+        }
       },
     }),
     CredentialsProvider({
@@ -56,7 +81,7 @@ const authConfig: NextAuthConfig = {
             email: "parent@demo.com",
             role: "parent",
             schoolId: DEMO_SCHOOL_ID,
-            parentLinkId: "parent-link-demo-id",
+            parentLinkId: "demo-parent-link",
           } as any;
         }
 
@@ -71,12 +96,40 @@ const authConfig: NextAuthConfig = {
           return null;
         }
 
+        let resolvedSchoolId = DEMO_SCHOOL_ID;
+        let resolvedParentLinkId = data.user.id;
+        let resolvedUserId = data.user.id;
+
+        try {
+          const { prisma } = await import("@smart-school/db");
+          const dbUser = await prisma.user.findFirst({
+            where: {
+              OR: [
+                { id: data.user.id },
+                ...(data.user.phone ? [{ phone: data.user.phone }] : []),
+                ...(data.user.email ? [{ email: data.user.email }] : []),
+              ],
+              role: "parent",
+            },
+            include: { parentLink: true },
+          });
+          if (!dbUser) {
+            // Enforce Principle #6: no self-registered parent without admin-created DB user
+            return null;
+          }
+          resolvedUserId = dbUser.id;
+          resolvedSchoolId = dbUser.schoolId;
+          resolvedParentLinkId = dbUser.parentLink?.id ?? dbUser.id;
+        } catch {
+          // Allow OTP session fallback only if DB pooler is unreachable in demo
+        }
+
         return {
-          id: data.user.id,
+          id: resolvedUserId,
           email: data.user.email ?? null,
           role: "parent",
-          schoolId: DEMO_SCHOOL_ID,
-          parentLinkId: data.user.id,
+          schoolId: resolvedSchoolId,
+          parentLinkId: resolvedParentLinkId,
         } as any;
       },
     }),

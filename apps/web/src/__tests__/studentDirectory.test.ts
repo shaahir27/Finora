@@ -101,7 +101,7 @@ describe("updateStudentStatus", () => {
       expect.objectContaining({
         data: expect.objectContaining({
           amount: 1000,
-          approvedById: "admin-1",
+          approvedById: "seed-admin-01",
         }),
       })
     );

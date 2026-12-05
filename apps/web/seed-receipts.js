@@ -154,6 +154,7 @@ async function main() {
       where: { transactionId: tx.id },
       create: {
         transactionId: tx.id,
+        schoolId,
         format: "a4",
         receiptNumber,
         gstAmount,

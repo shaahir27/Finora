@@ -10,7 +10,7 @@
 import { useState, useEffect, useRef, useTransition, useId } from "react";
 import { X, Sparkles, Send } from "lucide-react";
 import {
-  askAdminCopilotAction,
+  copilotQueryAction,
   getWeeklySummaryDigestAction,
 } from "@/app/actions/ai";
 
@@ -101,12 +101,28 @@ export function CopilotWidget({ schoolId }: { schoolId: string }) {
 
     startTransition(async () => {
       try {
-        const response = await askAdminCopilotAction(schoolId, query);
-        const copilotMsg: ConversationMessage = {
-          id: `copilot-${Date.now()}`,
-          role: "copilot",
-          text: typeof response === "string" ? response : (response as any).text || (response as any).answer || String(response),
-        };
+        const history = messages
+          .filter((m) => m.id !== "digest-1" && m.id !== "digest-err")
+          .map((m) => ({
+            role: (m.role === "user" ? "user" : "model") as "user" | "model",
+            text: m.text,
+          }));
+        const response = await copilotQueryAction("admin", schoolId, query, history);
+        const copilotMsg: ConversationMessage =
+          typeof response === "string"
+            ? { id: `copilot-${Date.now()}`, role: "copilot", text: response }
+            : response.type === "suggestion"
+              ? {
+                  id: `copilot-${Date.now()}`,
+                  role: "copilot",
+                  text: response.text || response.label,
+                  suggestion: { label: response.label, deepLink: response.deepLink },
+                }
+              : {
+                  id: `copilot-${Date.now()}`,
+                  role: "copilot",
+                  text: response.text || String(response),
+                };
         setMessages((prev) => [...prev, copilotMsg]);
       } catch (err: any) {
         setMessages((prev) => [

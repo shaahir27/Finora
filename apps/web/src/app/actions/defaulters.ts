@@ -177,19 +177,20 @@ export async function queueRemindersForStudent(schoolId: string, studentId: stri
         0,
         Math.floor((Date.now() - fa.dueDate.getTime()) / (1000 * 60 * 60 * 24))
       );
-      const highestTier = fa.reminderLogs.reduce((max, log) => Math.max(max, log.tier), 0);
+      const normalizeTierIndex = (t: number) => (t >= 14 ? 3 : t >= 7 ? 2 : t);
+      const highestTier = fa.reminderLogs.reduce((max, log) => Math.max(max, normalizeTierIndex(log.tier)), 0);
       const trigger = evaluateReminderTrigger(daysOverdue, highestTier);
 
       if (trigger.shouldTrigger) {
+        const normalizedNewTier = (trigger.newTier || 1) as 1 | 2 | 3;
         try {
-          const tierDays = (trigger.newTier === 1 ? 1 : trigger.newTier === 2 ? 7 : 14) as 1 | 7 | 14;
-          await draftReminderTextAction(schoolId, fa.id, tierDays, "email");
+          await draftReminderTextAction(schoolId, fa.id, normalizedNewTier, "email");
           queuedCount++;
         } catch {
           await prisma.reminderLog.create({
             data: {
               feeAssignmentId: fa.id,
-              tier: trigger.newTier,
+              tier: normalizedNewTier,
               channel: "email",
               draftedText: `This is an automated reminder regarding your overdue payment of ₹${remainingBalance}.`,
               status: "logged",

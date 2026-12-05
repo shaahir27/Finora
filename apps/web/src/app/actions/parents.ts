@@ -4,7 +4,7 @@ import { prisma } from "@smart-school/db";
 import { initiateUpiSandboxPayment as _initiateUpiSandboxPayment } from "@smart-school/payments";
 import { calculateAmountPaid, calculateRemainingBalance, calculateWaivedAmount } from "@smart-school/rules";
 import { recordPaymentFromSandbox } from "./ledger";
-import { requireAdminForSchool, requireParentSession } from "@/lib/require-session";
+import { requireAdminForSchool, requireParentSession, UnauthorizedError } from "@/lib/require-session";
 import { isDemoMode, isDbUnreachable, DEMO_WRITE_ERROR } from "@/lib/demo-mode";
 import {
   getDemoChildren,
@@ -79,16 +79,26 @@ export async function createParentAccount(
 
 /**
  * Adds a student to an existing parent.
+ * Admin-only (docs/api_specification.md §Parent Account Management).
  */
-export async function addStudentToParent(studentId: string) {
-  const { parentUserId } = await requireParentSession();
+export async function addStudentToParent(parentUserId: string, studentId: string) {
+  if (isDemoMode()) throw new Error(DEMO_WRITE_ERROR);
+
+  const student = await prisma.student.findUnique({ where: { id: studentId } });
+  if (!student) throw new Error("Student not found.");
+
+  await requireAdminForSchool(student.schoolId);
 
   const parentLink = await prisma.parentLink.findUnique({
     where: { userId: parentUserId },
+    include: { user: { select: { schoolId: true, role: true } } },
   });
 
-  if (!parentLink) {
+  if (!parentLink || parentLink.user?.role !== "parent") {
     throw new Error("Parent link not found for this user.");
+  }
+  if (parentLink.user.schoolId !== student.schoolId) {
+    throw new UnauthorizedError("Cannot link student across different schools.");
   }
 
   return prisma.guardianOf.create({
@@ -101,16 +111,26 @@ export async function addStudentToParent(studentId: string) {
 
 /**
  * Removes a student from a parent.
+ * Admin-only (docs/api_specification.md §Parent Account Management).
  */
-export async function removeStudentFromParent(studentId: string) {
-  const { parentUserId } = await requireParentSession();
+export async function removeStudentFromParent(parentUserId: string, studentId: string) {
+  if (isDemoMode()) throw new Error(DEMO_WRITE_ERROR);
+
+  const student = await prisma.student.findUnique({ where: { id: studentId } });
+  if (!student) throw new Error("Student not found.");
+
+  await requireAdminForSchool(student.schoolId);
 
   const parentLink = await prisma.parentLink.findUnique({
     where: { userId: parentUserId },
+    include: { user: { select: { schoolId: true } } },
   });
 
   if (!parentLink) {
     throw new Error("Parent link not found for this user.");
+  }
+  if (parentLink.user?.schoolId !== student.schoolId) {
+    throw new UnauthorizedError("Cannot unlink student across different schools.");
   }
 
   return prisma.guardianOf.delete({
@@ -352,7 +372,7 @@ export async function payDueViaUpi(feeAssignmentId: string, amount: number) {
     throw new Error("Amount must be greater than 0");
   }
 
-  const { parentLinkId } = await requireParentSession();
+  const { parentUserId, parentLinkId } = await requireParentSession();
 
   const assignment = await prisma.feeAssignment.findUnique({
     where: { id: feeAssignmentId },
@@ -375,7 +395,12 @@ export async function payDueViaUpi(feeAssignmentId: string, amount: number) {
     throw new Error(`Amount cannot exceed remaining balance of ₹${remaining}`);
   }
 
-  if (!assignment.student?.guardianOf?.some((g: any) => g.parentLinkId === parentLinkId)) {
+  const resolvedLink = prisma.parentLink?.findUnique
+    ? await prisma.parentLink.findUnique({ where: { userId: parentUserId }, select: { id: true } })
+    : null;
+  const authorizedLinkIds = new Set([parentLinkId, ...(resolvedLink ? [resolvedLink.id] : [])]);
+
+  if (!assignment.student?.guardianOf?.some((g: any) => authorizedLinkIds.has(g.parentLinkId))) {
     throw new Error("You do not have access to this fee assignment.");
   }
 
@@ -393,7 +418,7 @@ export async function simulateSandboxPayment(feeAssignmentId: string, amount: nu
     throw new Error("Sandbox payments are disabled in production.");
   }
 
-  const { parentLinkId } = await requireParentSession();
+  const { parentUserId, parentLinkId } = await requireParentSession();
 
   const assignment = await prisma.feeAssignment.findUnique({
     where: { id: feeAssignmentId },
@@ -404,7 +429,12 @@ export async function simulateSandboxPayment(feeAssignmentId: string, amount: nu
     throw new Error("Fee assignment not found");
   }
 
-  if (!assignment.student.guardianOf.some((g) => g.parentLinkId === parentLinkId)) {
+  const resolvedLink = prisma.parentLink?.findUnique
+    ? await prisma.parentLink.findUnique({ where: { userId: parentUserId }, select: { id: true } })
+    : null;
+  const authorizedLinkIds = new Set([parentLinkId, ...(resolvedLink ? [resolvedLink.id] : [])]);
+
+  if (!assignment.student.guardianOf.some((g) => authorizedLinkIds.has(g.parentLinkId))) {
     throw new Error("You do not have access to this fee assignment.");
   }
 
@@ -514,38 +544,46 @@ export async function generate80CTaxCertificateAction(
       },
     });
 
-    if (parentLink && parentLink.guardianOf.length > 0) {
-      const student = parentLink.guardianOf[0]!.student;
-
-      let totalTuitionPaid = 0;
-      for (const fa of student.feeAssignments) {
-        if (fa.feeType.name.toLowerCase().includes("tuition")) {
-          const paid = calculateAmountPaid(fa.transactions);
-          totalTuitionPaid += paid;
-        }
-      }
-
-      const finalAmount = totalTuitionPaid > 0 ? totalTuitionPaid : 15000;
-
-      return {
-        success: true,
-        studentName: student.name,
-        admissionNumber: student.admissionNumber || "ADM-2026-001",
-        studentClass: student.class || "Grade 10-A",
-        className: student.class || "Grade 10-A",
-        financialYear,
-        section: "Section 80C (Income Tax Act, 1961)",
-        deductibleTuitionAmount: finalAmount,
-        totalTuitionFeePaid: finalAmount,
-        issuedAt: new Date().toLocaleDateString("en-IN", {
-          day: "numeric",
-          month: "long",
-          year: "numeric",
-        }),
-      };
+    if (!parentLink || parentLink.guardianOf.length === 0) {
+      throw new UnauthorizedError("You do not have access to this student's tax certificate.");
     }
+
+    const student = parentLink.guardianOf[0]!.student;
+
+    let totalTuitionPaid = 0;
+    for (const fa of student.feeAssignments) {
+      if (
+        fa.feeType.category?.toLowerCase() === "tuition" ||
+        fa.feeType.name.toLowerCase().includes("tuition")
+      ) {
+        const paid = calculateAmountPaid(fa.transactions);
+        totalTuitionPaid += paid;
+      }
+    }
+
+    const finalAmount = totalTuitionPaid;
+
+    return {
+      success: true,
+      studentName: student.name,
+      admissionNumber: student.admissionNumber || "ADM-2026-001",
+      studentClass: student.class || "Grade 10-A",
+      className: student.class || "Grade 10-A",
+      financialYear,
+      section: "Section 80C (Income Tax Act, 1961)",
+      deductibleTuitionAmount: finalAmount,
+      totalTuitionFeePaid: finalAmount,
+      issuedAt: new Date().toLocaleDateString("en-IN", {
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      }),
+    };
   } catch (err) {
-    console.warn(`[generate80CTaxCertificateAction] Notice: ${err}. Serving demo certificate.`);
+    if (err instanceof UnauthorizedError || isDbUnreachable(err) === false) {
+      throw err;
+    }
+    console.warn(`[generate80CTaxCertificateAction] DB unreachable: ${err}. Serving demo certificate.`);
   }
 
   return {
@@ -567,28 +605,26 @@ export async function generate80CTaxCertificateAction(
 }
 
 /**
- * Gets the PARENT_LINK id for a given user id.
+ * Gets the PARENT_LINK id for the authenticated parent user.
  */
-export async function getParentLinkId(userId?: string): Promise<string | null> {
+export async function getParentLinkId(_ignoredUserId?: string): Promise<string | null> {
   const session = await requireParentSession();
-  const targetUserId = userId || session.parentUserId;
 
   const link = await prisma.parentLink.findUnique({
-    where: { userId: targetUserId },
+    where: { userId: session.parentUserId },
     select: { id: true },
   });
   return link?.id ?? null;
 }
 
 /**
- * Gets the schoolId for a given parent userId.
+ * Gets the schoolId for the authenticated parent user.
  */
-export async function getParentSchoolId(userId?: string): Promise<string | null> {
+export async function getParentSchoolId(_ignoredUserId?: string): Promise<string | null> {
   const session = await requireParentSession();
-  const targetUserId = userId || session.parentUserId;
 
   const user = await prisma.user.findUnique({
-    where: { id: targetUserId },
+    where: { id: session.parentUserId },
     select: { schoolId: true },
   });
   return user?.schoolId ?? null;

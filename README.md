@@ -138,7 +138,7 @@ Finora Monorepo /
 | **Database & ORM** | [PostgreSQL](https://www.postgresql.org/) + [Prisma 6](https://www.prisma.io/) | Relational database schema with row-level security |
 | **Monorepo** | [Turborepo](https://turbo.build/) + [pnpm](https://pnpm.io/) | Workspaces, incremental builds & dependency isolation |
 | **Testing** | [Vitest 2](https://vitest.dev/) | Unit & integration test suites (~5s execution speed) |
-| **AI Ingestion** | [Google Gemini 1.5 Flash Vision](https://ai.google.dev/) | Multimodal OCR receipt parsing & copilot queries |
+| **AI Ingestion** | [Google Gemini 3.1 Flash Vision](https://ai.google.dev/) | Multimodal OCR receipt parsing & copilot queries |
 | **Payment Gateway** | [Razorpay API](https://razorpay.com/) | Payment links, UPI QR generation & webhook signatures |
 | **Offline PWA** | Service Workers + IndexedDB | Offline queueing & background sync capabilities |
 

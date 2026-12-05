@@ -7,7 +7,7 @@ import "@/globals.css";
 const inter = Inter({ subsets: ["latin"] });
 
 export const viewport: Viewport = {
-  themeColor: "#1B1712",
+  themeColor: "#F4F1EA",
 };
 
 export const metadata: Metadata = {
